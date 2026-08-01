@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Heart Disease Prediction</title>
+  <style>
+    :root {
+      --primary: #e63946;
+      --primary-dark: #b21d29;
+      --bg: #f7f9fc;
+      --card: #ffffff;
+      --text: #1d3557;
+      --muted: #6b7280;
+      --border: #e2e8f0;
+      --success: #16a34a;
+      --danger: #dc2626;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: linear-gradient(135deg, #f7f9fc 0%, #e6efff 100%);
+      color: var(--text);
+      margin: 0;
+      padding: 2rem 1rem;
+      min-height: 100vh;
+    }
+    .container { max-width: 760px; margin: 0 auto; }
+    header { text-align: center; margin-bottom: 1.5rem; }
+    header h1 { margin: 0; color: var(--primary); font-size: 1.9rem; }
+    header p { color: var(--muted); margin: 0.4rem 0 0; font-size: 0.95rem; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.5rem;
+      box-shadow: 0 6px 20px rgba(15, 23, 42, 0.05);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 0.85rem;
+    }
+    label {
+      display: block;
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-bottom: 0.25rem;
+      font-weight: 500;
+    }
+    input {
+      width: 100%;
+      padding: 0.55rem 0.7rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.95rem;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    input:focus {
+      outline: none;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(230, 57, 70, 0.15);
+    }
+    .actions { margin-top: 1.25rem; display: flex; gap: 0.6rem; flex-wrap: wrap; }
+    button {
+      padding: 0.7rem 1.4rem;
+      border: none;
+      border-radius: 8px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.05s, background 0.15s;
+    }
+    button:active { transform: translateY(1px); }
+    .primary { background: var(--primary); color: white; }
+    .primary:hover { background: var(--primary-dark); }
+    .ghost { background: transparent; color: var(--text); border: 1px solid var(--border); }
+    .ghost:hover { background: #f1f5f9; }
+    #result {
+      margin-top: 1.25rem;
+      padding: 1rem 1.1rem;
+      border-radius: 10px;
+      font-size: 1.05rem;
+      font-weight: 600;
+      display: none;
+    }
+    #result.disease { background: #fef2f2; color: var(--danger); border: 1px solid #fecaca; }
+    #result.no-disease { background: #f0fdf4; color: var(--success); border: 1px solid #bbf7d0; }
+    #result .meta { font-weight: 400; font-size: 0.9rem; color: var(--muted); margin-top: 0.4rem; }
+    .loader {
+      display: none;
+      width: 16px; height: 16px;
+      border: 2px solid rgba(255,255,255,0.4);
+      border-top-color: white;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      vertical-align: middle;
+      margin-right: 6px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.8rem;
+      margin-top: 1.5rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>❤️ Heart Disease Prediction</h1>
+      <p>Enter patient clinical parameters to assess heart-disease risk.</p>
+    </header>
+
+    <div class="card">
+      <form id="predict-form">
+        <div class="grid">
+          {% for f in features %}
+          <div>
+            <label for="{{ f }}">{{ f }} ({{ bounds[f][0] }}–{{ bounds[f][1] }})</label>
+            <input id="{{ f }}" name="{{ f }}" type="number" step="any" required
+                   min="{{ bounds[f][0] }}" max="{{ bounds[f][1] }}" />
+          </div>
+          {% endfor %}
+        </div>
+
+        <div class="actions">
+          <button type="submit" class="primary">
+            <span class="loader" id="loader"></span>
+            <span id="btn-text">Predict</span>
+          </button>
+          <button type="button" class="ghost" id="sample-btn">Load sample</button>
+          <button type="reset" class="ghost">Clear</button>
+        </div>
+      </form>
+
+      <div id="result"></div>
+    </div>
+
+    <footer>
+      <p>Logistic Regression · 80.33% test accuracy · 13 clinical features</p>
+    </footer>
+  </div>
+
+  <script>
+    const SAMPLE = {
+      age: 57, sex: 1, cp: 0, trestbps: 150, chol: 276, fbs: 0,
+      restecg: 0, thalach: 112, exang: 1, oldpeak: 0.6,
+      slope: 1, ca: 1, thal: 1
+    };
+
+    document.getElementById('sample-btn').addEventListener('click', () => {
+      for (const [k, v] of Object.entries(SAMPLE)) {
+        const el = document.getElementById(k);
+        if (el) el.value = v;
+      }
+    });
+
+    document.getElementById('predict-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const result = document.getElementById('result');
+      const loader = document.getElementById('loader');
+      const btnText = document.getElementById('btn-text');
+
+      const payload = {};
+      new FormData(e.target).forEach((v, k) => { payload[k] = parseFloat(v); });
+
+      loader.style.display = 'inline-block';
+      btnText.textContent = 'Predicting…';
+      result.style.display = 'none';
+
+      try {
+        const res = await fetch('/predict', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        result.style.display = 'block';
+        if (!res.ok) {
+          result.className = '';
+          result.innerHTML = `<strong>Error ${res.status}:</strong> ${data.error || 'Unknown error'}`;
+          result.style.background = '#fef2f2';
+          result.style.color = '#dc2626';
+          return;
+        }
+        const cls = data.prediction_code === 1 ? 'disease' : 'no-disease';
+        result.className = cls;
+        const meta = data.probability_heart_disease !== undefined
+          ? `<div class="meta">Confidence — heart disease: ${(data.probability_heart_disease * 100).toFixed(1)}% · no disease: ${(data.probability_no_disease * 100).toFixed(1)}%</div>`
+          : '';
+        result.innerHTML = `<strong>${data.prediction}</strong>${meta}`;
+      } catch (err) {
+        result.style.display = 'block';
+        result.className = '';
+        result.style.background = '#fef2f2';
+        result.style.color = '#dc2626';
+        result.textContent = 'Network error: ' + err.message;
+      } finally {
+        loader.style.display = 'none';
+        btnText.textContent = 'Predict';
+      }
+    });
+  </script>
+</body>
+</html>
